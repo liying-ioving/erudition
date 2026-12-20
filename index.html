@@ -127,6 +127,8 @@ footer{font-size:14px;color:var(--ai-muted)}
 footer p{margin:0 0 6px}
 #bar{position:fixed;top:0;left:0;height:3px;width:0;background:var(--shu);z-index:5}
 .fs{display:flex;gap:6px}
+.signin{min-height:44px;padding:0 16px;border-radius:999px;border:0;background:rgba(255,255,255,.14);color:var(--ai-ink);font:inherit;cursor:pointer}
+#acct button{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
 .fs button{min-width:44px;min-height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.1);color:var(--ai-ink);cursor:pointer}
 .read{max-width:68ch;margin:0 auto;padding:clamp(28px,4vw,48px) max(5vw,16px);font-size:var(--fs);line-height:1.68}
 .read h2{font-size:1.4em;line-height:1.2;margin:1.9em 0 .55em}
@@ -290,7 +292,7 @@ mark.hl{background:light-dark(#f7dc9b,#5b4615);color:inherit;border-radius:2px;c
       <a href="#routes" data-nav="routes">Маршруты</a>
       <a href="#dict" data-nav="dict">Словарь</a>
       <a href="#notes" data-nav="notes">Банк идей</a>
-      <span class="fs" id="fs" hidden><button id="fs-minus" type="button" aria-label="Уменьшить шрифт">A−</button><button id="fs-plus" type="button" aria-label="Увеличить шрифт">A+</button></span>
+      <button id="signin" type="button" class="signin" hidden>Войти</button><span class="fs" id="fs" hidden><button id="fs-minus" type="button" aria-label="Уменьшить шрифт">A−</button><button id="fs-plus" type="button" aria-label="Увеличить шрифт">A+</button></span>
     </nav>
   </div>
 </header>
@@ -466,6 +468,7 @@ mark.hl{background:light-dark(#f7dc9b,#5b4615);color:inherit;border-radius:2px;c
 <footer class="band">
   <div class="wrap">
     <p id="sync">Отметки и заметки хранятся в этом браузере.</p>
+    <p id="acct" hidden></p>
     <p>Тексты написаны ИИ. Факты стоит сверять по источникам в конце каждой статьи.</p>
   </div>
 </footer>
@@ -1293,6 +1296,7 @@ function paint() {
 }
 const SYNC = {
   local: 'Отметки и заметки хранятся только в этом браузере.',
+  guest: 'Отметки и заметки хранятся только в этом браузере. Войдите через Google, чтобы прогресс был общим на телефоне и компьютере.',
   loading: 'Подключаю сохранение в аккаунте…',
   slow: 'Сохранение в аккаунте пока не отвечает. Отметки останутся в этом браузере.',
   ok: 'Отметки и заметки сохраняются в вашем аккаунте и совпадают на всех устройствах.',
@@ -1509,9 +1513,8 @@ route();
   });
 })();
 
-(async () => {
-  try { db = await window.claude?.use?.('db'); } catch { db = null; }
-  if (!db) { setSync('local'); return; }
+function startSync(store) {
+  db = store; ready = false;
   mode = 'db'; setSync('loading');
   const timer = setTimeout(() => { if (!ready) setSync('slow'); }, 10000);
   const merge = (snap, first) => {
@@ -1542,6 +1545,62 @@ route();
     if (!ready && snap.empty) return;
     S = merge(snap, false); saveLocal(); paint();
   }, () => { clearTimeout(timer); mode = 'local'; setSync('local'); });
+}
+
+/* ---------- вход через Google на сайте (Firebase) ---------- */
+const FB = {
+  apiKey: 'AIzaSyCUFI_IBr7vAWyVHgn7i5VzgYQt-__Vcj8',
+  authDomain: 'erudition-6b7b5.firebaseapp.com',
+  projectId: 'erudition-6b7b5',
+  storageBucket: 'erudition-6b7b5.firebasestorage.app',
+  messagingSenderId: '482838013688',
+  appId: '1:482838013688:web:49fbb64b1d9577336afd0d'
+};
+const FBV = '10.14.1';
+const loadJs = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = no; document.head.appendChild(e); });
+async function startFirebase() {
+  try {
+    for (const m of ['app', 'auth', 'firestore']) await loadJs(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`);
+  } catch { setSync('local'); return; }
+  const fb = window.firebase; fb.initializeApp(FB);
+  const auth = fb.auth(), fs = fb.firestore();
+  const btn = $('#signin'), acct = $('#acct');
+  const signIn = async () => {
+    const pr = new fb.auth.GoogleAuthProvider(); pr.setCustomParameters({ prompt: 'select_account' });
+    try { await auth.signInWithPopup(pr); }
+    catch (e) {
+      if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e?.code)) await auth.signInWithRedirect(pr);
+      else if (e?.code !== 'auth/popup-closed-by-user') alert('Не получилось войти: ' + (e?.message || e));
+    }
+  };
+  btn.onclick = signIn;
+  try { await auth.getRedirectResult(); } catch {}
+  let unsub = null;
+  auth.onAuthStateChanged(u => {
+    if (unsub) { unsub(); unsub = null; }
+    if (!u) {
+      db = null; ready = false; mode = 'local';
+      btn.hidden = false; acct.hidden = true; setSync('guest');
+      return;
+    }
+    btn.hidden = true; acct.hidden = false;
+    acct.innerHTML = `Вы вошли как ${esc(u.email || u.displayName || '')}. <button type="button" id="signout">Выйти</button>`;
+    $('#signout').onclick = () => { if (confirm('Выйти из аккаунта? Отметки останутся в этом браузере, но перестанут синхронизироваться.')) auth.signOut(); };
+    const base = `users/${u.uid}/`;
+    const store = {
+      doc: path => fs.doc(base + path),
+      collection: name => ({ onSnapshot: (next, err) => (unsub = fs.collection(base + name).onSnapshot(next, err)) })
+    };
+    startSync(store);
+  });
+}
+
+(async () => {
+  let cdb = null;
+  if (window.claude?.use) { try { cdb = await window.claude.use('db'); } catch { cdb = null; } }
+  if (cdb) startSync(cdb);
+  else if (/^https?:$/.test(location.protocol) && !window.claude) startFirebase();
+  else setSync('local');
 })();
 }
 </script>
