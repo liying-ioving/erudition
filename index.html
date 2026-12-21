@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Эрудиция режиссёра</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Эрудиция">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1e2d55">
 <meta name="claude:search" content="Личная библиотека для режиссёра игрового кино: 10 разделов смежных искусств (человек, театр, драматургия, литература, изобразительное искусство, пространство, музыка, ритуалы, эстетика, до и вокруг кино), 77 подтем, 564 статьи и маршруты по культуре, сквозным нитям и ремеслу. Занятие по шагам: вопрос перед чтением, чтение частями, своими словами, задание дня, печать. Повторение вопросов с растущими интервалами и лимитом в день. Типы дня: полный, короткий, минимальный, монтажный, занятой; встречи с оригиналом; недельная цель; банк идей.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -326,6 +334,13 @@ sup.fn+sup.fn::before{content:',';margin-inline-end:1px}
 .srcs li{margin-bottom:8px}
 .dsearch{width:100%;padding:12px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper);color:var(--ink);font:16px Literata,Georgia,serif;margin:0 0 12px}
 mark.hl{background:light-dark(#f7dc9b,#5b4615);color:inherit;border-radius:2px;cursor:pointer}
+#gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px max(24px,env(safe-area-inset-left,0px));background:var(--ai);color:var(--ai-ink);text-align:center}
+#gate[hidden]{display:none}
+#gate .in{max-width:34ch;display:grid;gap:18px;justify-items:center}
+#gate h1{margin:0;font-size:1.5rem;line-height:1.25}
+#gate p{margin:0;color:var(--ai-muted)}
+#gate .signin{background:var(--ai-ink);color:var(--ai);font-weight:600;padding:0 22px}
+#gate a{color:var(--ai-ink)}
 #hl-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:6px;padding:6px;border-radius:14px;background:var(--ai);box-shadow:0 8px 26px rgba(0,0,0,.28);z-index:55;-webkit-user-select:none;user-select:none}
 #hl-bar button{border:0;border-radius:10px;padding:10px 14px;min-height:44px;background:transparent;color:var(--ai-ink);font:15px Literata,Georgia,serif;cursor:pointer}
 #hl-bar button:hover{background:rgba(255,255,255,.12)}
@@ -333,6 +348,12 @@ mark.hl{background:light-dark(#f7dc9b,#5b4615);color:inherit;border-radius:2px;c
 </style>
 </head>
 <body>
+<div id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gate-h"><div class="in">
+  <img src="icons/icon-192.png" alt="" width="96" height="96" style="border-radius:22px">
+  <h1 id="gate-h">Эрудиция режиссёра</h1>
+  <p id="gate-t">Загружаю…</p>
+  <button id="gate-in" type="button" class="signin" hidden>Войти через Google</button>
+</div></div>
 <div id="bar"></div>
 
 <header class="band topbar">
@@ -1648,6 +1669,7 @@ route();
   });
 })();
 
+let onFirstSync = () => {};
 function startSync(store) {
   db = store; ready = false;
   mode = 'db'; setSync('loading');
@@ -1674,7 +1696,7 @@ function startSync(store) {
       ready = true; clearTimeout(timer); setSync('ok');
       S = merge(snap, true); saveLocal(); paint();
       const todo = Object.keys(dirty); dirty = {};
-      todo.forEach(push);
+      Promise.all(todo.map(push)).then(() => onFirstSync());
       return;
     }
     if (!ready && snap.empty) return;
@@ -1683,9 +1705,15 @@ function startSync(store) {
 }
 
 /* ---------- вход через Google на сайте (Firebase) ---------- */
+/* Главный адрес — Firebase Hosting: там вход и сайт на одном адресе, поэтому вход работает и из иконки на экране «Домой».
+   Старый адрес на GitHub переносит отметки этого браузера в аккаунт и отправляет на новый. */
+const HOME = 'https://erudition-6b7b5.web.app/';
+const onFbHost = /\.(web\.app|firebaseapp\.com)$/.test(location.hostname);
+const onOld = location.hostname.endsWith('github.io');
+const isDev = ['127.0.0.1', 'localhost'].includes(location.hostname) && !/[?&]gate\b/.test(location.search);
 const FB = {
   apiKey: 'AIzaSyCUFI_IBr7vAWyVHgn7i5VzgYQt-__Vcj8',
-  authDomain: 'erudition-6b7b5.firebaseapp.com',
+  authDomain: onFbHost ? location.hostname : 'erudition-6b7b5.firebaseapp.com',
   projectId: 'erudition-6b7b5',
   storageBucket: 'erudition-6b7b5.firebasestorage.app',
   messagingSenderId: '482838013688',
@@ -1693,34 +1721,51 @@ const FB = {
 };
 const FBV = '10.14.1';
 const loadJs = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = no; document.head.appendChild(e); });
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const gate = (text, showBtn) => {
+  const g = $('#gate');
+  if (text === null) { g.hidden = true; return; }
+  g.hidden = false; $('#gate-t').innerHTML = text; $('#gate-in').hidden = !showBtn;
+};
+const goHome = () => location.replace(HOME + location.hash);
 async function startFirebase() {
+  if (!isDev) gate('Загружаю…', false);
   try {
     for (const m of ['app', 'auth', 'firestore']) await loadJs(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`);
-  } catch { setSync('local'); return; }
+  } catch {
+    /* нет сети: читать можно, отметки догонят аккаунт, когда сеть появится и вы откроете приложение снова */
+    gate(null); setSync('local'); return;
+  }
   const fb = window.firebase; fb.initializeApp(FB);
   const auth = fb.auth(), fs = fb.firestore();
   const btn = $('#signin'), acct = $('#acct');
   const signIn = async () => {
     const pr = new fb.auth.GoogleAuthProvider(); pr.setCustomParameters({ prompt: 'select_account' });
+    if (standalone && onFbHost) { await auth.signInWithRedirect(pr); return; }
     try { await auth.signInWithPopup(pr); }
     catch (e) {
       if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e?.code)) await auth.signInWithRedirect(pr);
       else if (e?.code !== 'auth/popup-closed-by-user') alert('Не получилось войти: ' + (e?.message || e));
     }
   };
-  btn.onclick = signIn;
-  try { await auth.getRedirectResult(); } catch {}
+  btn.onclick = signIn; $('#gate-in').onclick = signIn;
+  try { await auth.getRedirectResult(); } catch (e) { if (e?.code && e.code !== 'auth/no-auth-event') alert('Не получилось войти: ' + (e.message || e.code)); }
   let unsub = null;
   auth.onAuthStateChanged(u => {
     if (unsub) { unsub(); unsub = null; }
     if (!u) {
       db = null; ready = false; mode = 'local';
-      btn.hidden = false; acct.hidden = true; setSync('guest');
+      btn.hidden = isDev ? false : true; acct.hidden = true; setSync('guest');
+      if (!isDev) gate(onOld
+        ? 'Приложение переехало на новый адрес. Войдите через Google: отметки из этого браузера перенесутся в ваш аккаунт, и откроется новый адрес.'
+        : 'Войдите через Google. Отметки и заметки будут храниться в вашем аккаунте и совпадать на телефоне и компьютере.', true);
       return;
     }
+    if (onOld) { gate('Переношу отметки в ваш аккаунт…', false); onFirstSync = () => Object.keys(dirty).length ? gate('Не получилось перенести отметки. Проверьте интернет и обновите страницу.', false) : goHome(); }
+    else gate(null);
     btn.hidden = true; acct.hidden = false;
     acct.innerHTML = `Вы вошли как ${esc(u.email || u.displayName || '')}. <button type="button" id="signout">Выйти</button>`;
-    $('#signout').onclick = () => { if (confirm('Выйти из аккаунта? Отметки останутся в этом браузере, но перестанут синхронизироваться.')) auth.signOut(); };
+    $('#signout').onclick = () => { if (confirm('Выйти из аккаунта? Чтобы читать дальше, нужно будет войти снова.')) auth.signOut(); };
     const base = `users/${u.uid}/`;
     const store = {
       doc: path => fs.doc(base + path),
@@ -1734,7 +1779,11 @@ async function startFirebase() {
   let cdb = null;
   if (window.claude?.use) { try { cdb = await window.claude.use('db'); } catch { cdb = null; } }
   if (cdb) startSync(cdb);
-  else if (/^https?:$/.test(location.protocol) && !window.claude) startFirebase();
+  else if (/^https?:$/.test(location.protocol) && !window.claude) {
+    /* старый адрес без отметок в этом браузере: сразу на новый */
+    if (onOld && !Object.keys(S).length) { goHome(); return; }
+    startFirebase();
+  }
   else setSync('local');
 })();
 }
